@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { masterAgent, JourneyContext } from "@/lib/agents";
 import { Message } from "@/lib/anthropic";
 
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
           where: { id: conversationId, journeyId },
         });
         if (conversation) {
-          conversationHistory = (conversation.messages as Message[]) || [];
+          conversationHistory = (conversation.messages as unknown as Message[]) || [];
         }
       }
     }
@@ -73,8 +74,8 @@ export async function POST(req: NextRequest) {
         await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: conversationHistory,
-            learningSignals: agentResponse.learningSignals || {},
+            messages: conversationHistory as unknown as Prisma.InputJsonValue,
+            learningSignals: (agentResponse.learningSignals || {}) as Prisma.InputJsonValue,
             updatedAt: new Date(),
           },
         });
@@ -83,8 +84,8 @@ export async function POST(req: NextRequest) {
         conversation = await prisma.conversation.create({
           data: {
             journeyId,
-            messages: conversationHistory,
-            learningSignals: agentResponse.learningSignals || {},
+            messages: conversationHistory as unknown as Prisma.InputJsonValue,
+            learningSignals: (agentResponse.learningSignals || {}) as Prisma.InputJsonValue,
             agentType: "master",
           },
         });
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest) {
 
       // Update progress tracking
       if (agentResponse.learningSignals) {
-        await updateProgress(journeyId, agentResponse.learningSignals);
+        await updateProgress(journeyId, agentResponse.learningSignals as unknown as Record<string, unknown>);
       }
     }
 
