@@ -1,0 +1,197 @@
+// Prisma Schema for Deepwell - AI Learning Assistant
+// Using PostgreSQL with Neon
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Authentication Models (NextAuth.js)
+// ============================================
+
+model User {
+  id               String            @id @default(cuid())
+  email            String            @unique
+  emailVerified    DateTime?
+  name             String?
+  password         String?           // Hashed password for credentials auth
+  image            String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  
+  // Relations
+  accounts         Account[]
+  sessions         Session[]
+  learningJourneys LearningJourney[]
+  preferences      UserPreferences?
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// User Preferences
+// ============================================
+
+model UserPreferences {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  learningStyle   String[] // visual, auditory, kinesthetic, reading/writing
+  preferredPace   String   @default("moderate") // slow, moderate, fast
+  dailyGoalMins   Int      @default(30)
+  reminderTime    String?  // HH:MM format
+  timezone        String   @default("UTC")
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// ============================================
+// Learning Journey Models
+// ============================================
+
+model LearningJourney {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  topic           String
+  description     String?
+  startDate       DateTime        @default(now())
+  targetDate      DateTime?
+  currentLevel    String          @default("beginner") // beginner, intermediate, advanced
+  status          String          @default("active") // active, paused, completed, abandoned
+  
+  // Learning configuration
+  goals           String[]
+  roadmap         Json            // LearningModule[] structure
+  adaptiveConfig  Json?           // AdaptiveConfig structure
+  
+  // Relations
+  conversations   Conversation[]
+  progress        ProgressData?
+  concepts        Concept[]
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@index([userId])
+  @@index([status])
+}
+
+model Conversation {
+  id              String          @id @default(cuid())
+  journeyId       String
+  journey         LearningJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  
+  title           String?
+  agentType       String          @default("master") // master, socratic, explainer, assessment, resource, practice
+  messages        Json            // Message[] structure
+  learningSignals Json?           // Extracted comprehension signals
+  mode            String          @default("exploration") // exploration, structured, practice, assessment, review
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@index([journeyId])
+}
+
+model ProgressData {
+  id               String          @id @default(cuid())
+  journeyId        String          @unique
+  journey          LearningJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  
+  // Core metrics
+  conceptsMastered Json            // ConceptProgress[] - concepts with mastery levels
+  assessmentScores Json            // Assessment history
+  reviewSchedule   Json            // Spaced repetition schedule
+  
+  // Analytics
+  totalTimeSpent   Int             @default(0) // minutes
+  sessionsCount    Int             @default(0)
+  streakDays       Int             @default(0)
+  lastActiveDate   DateTime        @default(now())
+  learningVelocity Float           @default(0) // concepts per hour
+  retentionRate    Float           @default(0) // 0-1
+  
+  // Strengths and areas for improvement
+  strengthAreas    String[]
+  improvementAreas String[]
+  
+  updatedAt        DateTime        @updatedAt
+}
+
+// ============================================
+// Knowledge Graph Models
+// ============================================
+
+model Concept {
+  id              String          @id @default(cuid())
+  journeyId       String
+  journey         LearningJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  
+  name            String
+  description     String?
+  category        String?
+  
+  // Mastery tracking
+  masteryLevel    Float           @default(0) // 0-100
+  firstEncounter  DateTime        @default(now())
+  lastReviewed    DateTime?
+  reviewCount     Int             @default(0)
+  nextReviewDate  DateTime?
+  
+  // Spaced repetition parameters (SM-2 algorithm)
+  easeFactor      Float           @default(2.5)
+  interval        Int             @default(1) // days
+  
+  // Relationships
+  prerequisites   String[]        // Concept IDs this depends on
+  applications    String[]        // Where this concept was applied
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@unique([journeyId, name])
+  @@index([journeyId])
+  @@index([nextReviewDate])
+}
